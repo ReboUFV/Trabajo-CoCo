@@ -1,0 +1,5 @@
+*.swp
+/include/
+__pycache__/
+*.py[cod]
+.venv/
