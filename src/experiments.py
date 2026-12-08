@@ -142,3 +142,50 @@ def save_results(results: Sequence[ExperimentRow], output_path: Path) -> None:
         writer = csv.DictWriter(output_file, fieldnames=columns)
         writer.writeheader()
         writer.writerows(results)
+
+def plot_query_times(results: Sequence[ExperimentRow], output_dir: Path) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    for problem in ("P1", "P2"):
+        series: dict[tuple[str, str], dict[int, list[int]]] = {}
+
+        for row in results:
+            if row["problem"] == problem:
+                key = (row["distribution"], row["method"])
+                times_by_size = series.setdefault(key, {})
+                times_by_size.setdefault(row["n"], []).append(row["elapsed_ns"])
+
+        if not series:
+            continue
+
+        fig, ax = plt.subplots()
+
+        for (distribution, method), times_by_size in sorted(series.items()):
+            sizes = sorted(times_by_size)
+            times_ms = [median(times_by_size[n]) / 1_000_000 for n in sizes]
+            ax.plot(sizes, times_ms, marker="o", label=f"{distribution} · {method}")
+
+        ax.set_title(f"{problem} — Tiempo de consulta")
+        ax.set_xlabel("Número de puntos")
+        ax.set_ylabel("Tiempo mediano (ms)")
+        ax.legend()
+        fig.tight_layout()
+        fig.savefig(output_dir / f"{problem.lower()}_query_times.png", dpi=150)
+        plt.close(fig)
+
+
+def main() -> None:
+    sizes = [30, 60, 120, 250, 500]
+    distributions: list[Distribution] = [
+        "uniform", "normal", "circle_perturbed", "grid_perturbed"
+    ]
+    seeds = [10, 20, 30]
+    output_dir = Path("build") / "experiments"
+
+    results = run_experiments(sizes, distributions, seeds)
+    save_results(results, output_dir / "query_times.csv")
+    plot_query_times(results, output_dir)
+
+
+if __name__ == "__main__":
+    main()
