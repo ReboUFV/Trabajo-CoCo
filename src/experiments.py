@@ -1,15 +1,38 @@
 import csv
+from collections.abc import Sequence
 from math import isclose
 from pathlib import Path
 from statistics import median
 from time import perf_counter_ns
+from typing import Any, Literal, TypedDict
 
 import matplotlib.pyplot as plt
 import numpy as np
 
-from include.closest_pair import closest_pair, closest_pair_bruteforce
-from include.euclidean_mst import emst, emst_bruteforce
-from collections.abc import Collection, Sequence
+from .closest_pair_and_mst import closest_pair, closest_pair_bruteforce, emst_bruteforce, euclidean_mst
+from .delaunay_triangulation import TriangleMesh
+from .largest_empty_circle import largest_empty_circle, largest_empty_circle_bruteforce
+from .nearest_neighbor import nearest_neighbor, nearest_neighbor_bruteforce
+
+VoronoiDiagram = dict[str, Any]
+Window = tuple[float, float, float, float]  # xmin, xmax, ymin, ymax
+Point = tuple[float, float]
+Distribution = Literal["uniform", "normal", "circle_perturbed", "grid_perturbed"]
+
+
+class QueryTiming(TypedDict):
+    problem: Literal["P1", "P2", "P3", "P4"]
+    method: Literal[
+        "brute_force", "delaunay_mesh", "prim_complete", "kruskal_delaunay",
+        "voronoi_walk", "linear_scan", "voronoi_candidates", "exhaustive_candidates",
+    ]
+    elapsed_ns: int
+
+
+class ExperimentRow(QueryTiming):
+    n: int
+    distribution: Distribution
+    seed: int
 
 """Suelo programar en C, así que todas las variables tendran tipos claros porque odio el tipado débil"""
 
@@ -52,7 +75,7 @@ def generate_points(rng: np.random.Generator, n: int, distribution: str) -> list
 
 def benchmark_p1(
     points: Sequence[Point],
-    edges: Collection[Edge] | None = None,
+    mesh: TriangleMesh | None = None,
 ) -> list[QueryTiming]:
 
     start_ns = perf_counter_ns()
@@ -63,11 +86,11 @@ def benchmark_p1(
         {"problem": "P1", "method": "brute_force", "elapsed_ns": elapsed_ns}
     ]
 
-    if edges is None:
+    if mesh is None:
         return timings
 
     start_ns = perf_counter_ns()
-    _, delaunay_distance = closest_pair(points, edges)
+    _, _, delaunay_distance = closest_pair(mesh)
     elapsed_ns = perf_counter_ns() - start_ns
 
     if not isclose(brute_force_distance, delaunay_distance):
@@ -77,13 +100,13 @@ def benchmark_p1(
         )
 
     timings.append(
-        {"problem": "P1", "method": "delaunay_edges", "elapsed_ns": elapsed_ns}
+        {"problem": "P1", "method": "delaunay_mesh", "elapsed_ns": elapsed_ns}
     )
     return timings
 
 def benchmark_p2(
     points: Sequence[Point],
-    edges: Collection[Edge] | None = None,
+    mesh: TriangleMesh | None = None,
 ) -> list[QueryTiming]:
 
     start_ns = perf_counter_ns()
@@ -94,11 +117,11 @@ def benchmark_p2(
         {"problem": "P2", "method": "prim_complete", "elapsed_ns": elapsed_ns}
     ]
 
-    if edges is None:
+    if mesh is None:
         return timings
 
     start_ns = perf_counter_ns()
-    _, kruskal_length = emst(points, edges)
+    _, kruskal_length = euclidean_mst(mesh)
     elapsed_ns = perf_counter_ns() - start_ns
 
     if not isclose(prim_length, kruskal_length):
@@ -111,6 +134,59 @@ def benchmark_p2(
         {"problem": "P2", "method": "kruskal_delaunay", "elapsed_ns": elapsed_ns}
     )
     return timings
+
+
+def benchmark_p3(points: Sequence[Point], voronoi: VoronoiDiagram, query: Point) -> list[QueryTiming]:
+    """Measure one nearest-neighbour query with Voronoi already built."""
+    start_ns = perf_counter_ns()
+    _, voronoi_distance = nearest_neighbor(voronoi, query)
+    voronoi_ns = perf_counter_ns() - start_ns
+
+    start_ns = perf_counter_ns()
+    _, direct_distance = nearest_neighbor_bruteforce(points, query)
+    direct_ns = perf_counter_ns() - start_ns
+
+    if not isclose(voronoi_distance, direct_distance):
+        raise ValueError(
+            f"P3 devuelve distancias distintas para {query}. "
+            f"Voronoi: {voronoi_distance}. Barrido lineal: {direct_distance}."
+        )
+
+    return [
+        {"problem": "P3", "method": "voronoi_walk", "elapsed_ns": voronoi_ns},
+        {"problem": "P3", "method": "linear_scan", "elapsed_ns": direct_ns},
+    ]
+
+
+def benchmark_p4(points: Sequence[Point], voronoi: VoronoiDiagram, window: Window, *, compare_bruteforce: bool = False) -> list[QueryTiming]:
+    """Measure the largest empty circle and optionally compare its radius."""
+    start_ns = perf_counter_ns()
+    _, voronoi_radius = largest_empty_circle(voronoi, points, window)
+    voronoi_ns = perf_counter_ns() - start_ns
+
+    timings: list[QueryTiming] = [
+        {"problem": "P4", "method": "voronoi_candidates", "elapsed_ns": voronoi_ns}
+    ]
+
+    if compare_bruteforce:
+        start_ns = perf_counter_ns()
+        _, reference_radius = largest_empty_circle_bruteforce(points, window)
+        reference_ns = perf_counter_ns() - start_ns
+
+        if not isclose(voronoi_radius, reference_radius):
+            raise ValueError(
+                f"P4 devuelve radios distintos. "
+                f"Voronoi: {voronoi_radius}. Referencia: {reference_radius}."
+            )
+
+        timings.append({
+            "problem": "P4",
+            "method": "exhaustive_candidates",
+            "elapsed_ns": reference_ns,
+        })
+
+    return timings
+
 
 def run_experiments(sizes: Sequence[int], distributions: Sequence[Distribution], seeds: Sequence[int]) -> list[ExperimentRow]:
     results: list[ExperimentRow] = []
@@ -146,7 +222,7 @@ def save_results(results: Sequence[ExperimentRow], output_path: Path) -> None:
 def plot_query_times(results: Sequence[ExperimentRow], output_dir: Path) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    for problem in ("P1", "P2"):
+    for problem in ("P1", "P2", "P3", "P4"):
         series: dict[tuple[str, str], dict[int, list[int]]] = {}
 
         for row in results:
