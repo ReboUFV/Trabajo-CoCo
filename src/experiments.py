@@ -10,9 +10,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from .closest_pair_and_mst import closest_pair, closest_pair_bruteforce, emst_bruteforce, euclidean_mst
-from .delaunay_triangulation import TriangleMesh
+from .delaunay_triangulation import TriangleMesh, initial_triangulation, lawson_flip
 from .largest_empty_circle import largest_empty_circle, largest_empty_circle_bruteforce
 from .nearest_neighbor import nearest_neighbor, nearest_neighbor_bruteforce
+from .voronoi import build_voronoi, default_window
 
 VoronoiDiagram = dict[str, Any]
 Window = tuple[float, float, float, float]  # xmin, xmax, ymin, ymax
@@ -29,11 +30,22 @@ class QueryTiming(TypedDict):
     elapsed_ns: int
 
 
-class ExperimentRow(QueryTiming):
+class Instance(TypedDict):
     n: int
     distribution: Distribution
     seed: int
 
+
+class ExperimentRow(QueryTiming, Instance):
+    total_ns: int
+
+
+class PreprocessingRow(Instance):
+    initial_ns: int
+    lawson_ns: int
+    voronoi_ns: int
+    flips: int
+    incircle_tests: int
 """Suelo programar en C, así que todas las variables tendran tipos claros porque odio el tipado débil"""
 
 def generate_points(rng: np.random.Generator, n: int, distribution: str) -> list[tuple[float, float]]:
@@ -188,31 +200,71 @@ def benchmark_p4(points: Sequence[Point], voronoi: VoronoiDiagram, window: Windo
     return timings
 
 
-def run_experiments(sizes: Sequence[int], distributions: Sequence[Distribution], seeds: Sequence[int]) -> list[ExperimentRow]:
+def run_experiments(
+    sizes: Sequence[int],
+    distributions: Sequence[Distribution],
+    seeds: Sequence[int],
+) -> tuple[list[ExperimentRow], list[PreprocessingRow]]:
     results: list[ExperimentRow] = []
+    preprocessing: list[PreprocessingRow] = []
 
     for distribution in distributions:
         for n in sizes:
             for seed in seeds:
                 rng = np.random.default_rng(seed)
                 points = generate_points(rng, n, distribution)
-                timings = benchmark_p1(points) + benchmark_p2(points)
+                instance: Instance = {"n": n, "distribution": distribution, "seed": seed}
+
+                start_ns = perf_counter_ns()
+                triangles = initial_triangulation(points)
+                mesh = TriangleMesh()
+                for triangle in triangles:
+                    mesh.add_triangle(*triangle)
+                initial_ns = perf_counter_ns() - start_ns
+
+                start_ns = perf_counter_ns()
+                flips, incircle_tests = lawson_flip(mesh)
+                lawson_ns = perf_counter_ns() - start_ns
+
+                start_ns = perf_counter_ns()
+                voronoi = build_voronoi(mesh)
+                voronoi_ns = perf_counter_ns() - start_ns
+
+                preprocessing.append({
+                    **instance,
+                    "initial_ns": initial_ns,
+                    "lawson_ns": lawson_ns,
+                    "voronoi_ns": voronoi_ns,
+                    "flips": flips,
+                    "incircle_tests": incircle_tests,
+                })
+
+                window = default_window(points)
+                xmin, xmax, ymin, ymax = window
+                query = (float(rng.uniform(xmin, xmax)), float(rng.uniform(ymin, ymax)))
+                timings = benchmark_p1(points, mesh) + benchmark_p2(points, mesh)
+                timings += benchmark_p3(points, voronoi, query)
+                timings += benchmark_p4(points, voronoi, window, compare_bruteforce=n <= 30)
+
+                delaunay_ns = initial_ns + lawson_ns
+                preparation_by_method = {
+                    "delaunay_mesh": delaunay_ns,
+                    "kruskal_delaunay": delaunay_ns,
+                    "voronoi_walk": delaunay_ns + voronoi_ns,
+                    "voronoi_candidates": delaunay_ns + voronoi_ns,
+                }
 
                 for timing in timings:
                     results.append({
-                        "n": n,
-                        "distribution": distribution,
-                        "seed": seed,
-                        "problem": timing["problem"],
-                        "method": timing["method"],
-                        "elapsed_ns": timing["elapsed_ns"],
+                        **instance,
+                        **timing,
+                        "total_ns": timing["elapsed_ns"] + preparation_by_method.get(timing["method"], 0),
                     })
 
-    return results
+    return results, preprocessing
 
-def save_results(results: Sequence[ExperimentRow], output_path: Path) -> None:
+def save_results(results: Sequence[ExperimentRow] | Sequence[PreprocessingRow], output_path: Path, columns: Sequence[str]) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    columns = ["n", "distribution", "seed", "problem", "method", "elapsed_ns"]
 
     with output_path.open("w", encoding="utf-8", newline="") as output_file:
         writer = csv.DictWriter(output_file, fieldnames=columns)
@@ -223,31 +275,71 @@ def plot_query_times(results: Sequence[ExperimentRow], output_dir: Path) -> None
     output_dir.mkdir(parents=True, exist_ok=True)
 
     for problem in ("P1", "P2", "P3", "P4"):
-        series: dict[tuple[str, str], dict[int, list[int]]] = {}
+        series: dict[tuple[str, str], dict[int, list[ExperimentRow]]] = {}
 
         for row in results:
             if row["problem"] == problem:
                 key = (row["distribution"], row["method"])
                 times_by_size = series.setdefault(key, {})
-                times_by_size.setdefault(row["n"], []).append(row["elapsed_ns"])
+                times_by_size.setdefault(row["n"], []).append(row)
 
         if not series:
             continue
 
-        fig, ax = plt.subplots()
+        fig, (query_ax, total_ax) = plt.subplots(1, 2, figsize=(13, 5))
+        for (distribution, method), rows_by_size in sorted(series.items()):
+            sizes = sorted(rows_by_size)
+            label = f"{distribution} · {method}"
+            query_ms = [median(row["elapsed_ns"] for row in rows_by_size[n]) / 1_000_000 for n in sizes]
+            total_ms = [median(row["total_ns"] for row in rows_by_size[n]) / 1_000_000 for n in sizes]
+            query_ax.plot(sizes, query_ms, marker="o", label=label)
+            total_ax.plot(sizes, total_ms, marker="o")
 
-        for (distribution, method), times_by_size in sorted(series.items()):
-            sizes = sorted(times_by_size)
-            times_ms = [median(times_by_size[n]) / 1_000_000 for n in sizes]
-            ax.plot(sizes, times_ms, marker="o", label=f"{distribution} · {method}")
-
-        ax.set_title(f"{problem} — Tiempo de consulta")
-        ax.set_xlabel("Número de puntos")
-        ax.set_ylabel("Tiempo mediano (ms)")
-        ax.legend()
+        query_ax.set_title(f"{problem} — Consulta")
+        total_ax.set_title(f"{problem} — Total desde los puntos")
+        for ax in (query_ax, total_ax):
+            ax.set_xlabel("Número de puntos")
+            ax.set_ylabel("Tiempo mediano (ms)")
+        query_ax.legend(fontsize="small")
         fig.tight_layout()
         fig.savefig(output_dir / f"{problem.lower()}_query_times.png", dpi=150)
         plt.close(fig)
+
+
+def plot_preprocessing(results: Sequence[PreprocessingRow], output_dir: Path) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    groups: dict[Distribution, dict[int, list[PreprocessingRow]]] = {}
+    for row in results:
+        groups.setdefault(row["distribution"], {}).setdefault(row["n"], []).append(row)
+
+    fig, axes = plt.subplots(2, 3, figsize=(14, 8))
+    for distribution, rows_by_size in groups.items():
+        sizes = sorted(rows_by_size)
+        metrics = [
+            [median(row["initial_ns"] for row in rows_by_size[n]) / 1_000_000 for n in sizes],
+            [median(row["lawson_ns"] for row in rows_by_size[n]) / 1_000_000 for n in sizes],
+            [median(row["voronoi_ns"] for row in rows_by_size[n]) / 1_000_000 for n in sizes],
+            [median(row["flips"] for row in rows_by_size[n]) for n in sizes],
+            [median(row["incircle_tests"] for row in rows_by_size[n]) for n in sizes],
+        ]
+        for ax, values in zip(axes.flat, metrics):
+            ax.plot(sizes, values, marker="o", label=distribution)
+
+    labels = [
+        ("Triangulación inicial", "Tiempo mediano (ms)"),
+        ("Legalización de Lawson", "Tiempo mediano (ms)"),
+        ("Construcción de Voronoi", "Tiempo mediano (ms)"),
+        ("Flips de Lawson", "Número mediano de flips"),
+        ("Pruebas de círculo", "Número mediano de evaluaciones"),
+    ]
+    for ax, (title, ylabel) in zip(axes.flat, labels):
+        ax.set(title=title, xlabel="Número de puntos", ylabel=ylabel)
+    axes[1, 2].set_axis_off()
+    handles, names = axes[0, 0].get_legend_handles_labels()
+    axes[1, 2].legend(handles, names, loc="center")
+    fig.tight_layout()
+    fig.savefig(output_dir / "preprocessing.png", dpi=150)
+    plt.close(fig)
 
 
 def main() -> None:
@@ -258,9 +350,16 @@ def main() -> None:
     seeds = [10, 20, 30]
     output_dir = Path("build") / "experiments"
 
-    results = run_experiments(sizes, distributions, seeds)
-    save_results(results, output_dir / "query_times.csv")
+    results, preprocessing = run_experiments(sizes, distributions, seeds)
+    instance_columns = ["n", "distribution", "seed"]
+    save_results(results, output_dir / "query_times.csv", [
+        *instance_columns, "problem", "method", "elapsed_ns", "total_ns",
+    ])
+    save_results(preprocessing, output_dir / "preprocessing.csv", [
+        *instance_columns, "initial_ns", "lawson_ns", "voronoi_ns", "flips", "incircle_tests",
+    ])
     plot_query_times(results, output_dir)
+    plot_preprocessing(preprocessing, output_dir)
 
 
 if __name__ == "__main__":

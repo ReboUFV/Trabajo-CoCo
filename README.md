@@ -22,6 +22,10 @@ python -m src.delaunay_triangulation
 python -m src.experiments
 ```
 
-La primera orden legaliza una malla inicial de ejemplo. La segunda mide las referencias directas de P1 y P2 y guarda el CSV y las figuras en `build/experiments/`. Los benchmarks de P1 y P2 también aceptan una malla ya legalizada. Esas mediciones incluyen la extracción de aristas que realiza cada algoritmo.
+La primera orden legaliza una malla de ejemplo. La segunda genera puntos con semillas fijas, construye la triangulación inicial, la legaliza con Lawson, construye Voronoi y mide P1–P4.
 
-El experimento completo para puntos generados queda pendiente del constructor de la triangulación inicial. A partir de esa malla, `lawson_flip(mesh)` la legaliza y devuelve el número de flips y evaluaciones de `incircle`, y `build_voronoi(mesh)` obtiene el diagrama para P3 y P4.
+Los resultados se guardan en `build/experiments/`.
+
+- `preprocessing.csv` registra los tiempos de las tres fases y los contadores reales de flips y evaluaciones de `incircle`.
+- `query_times.csv` registra el tiempo de consulta y el tiempo total, que suma el preprocesamiento necesario para ese método. P1 y P2 extraen las aristas dentro de sus consultas. P3 mide una consulta por instancia y P4 compara con la referencia exhaustiva hasta 30 puntos. La selección de la consulta y la preparación de la ventana son parte de la generación de entradas.
+- Las cinco figuras muestran las medianas por tamaño y distribución para las consultas y el preprocesamiento.
