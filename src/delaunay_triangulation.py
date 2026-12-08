@@ -105,6 +105,62 @@ class TriangleMesh:
     
 
 
+def initial_triangulation(points):
+    """Triangulate the convex hull, then insert the remaining points."""
+    if len(points) < 3:
+        return []
+    pts = sorted(set(points))
+    lower = []
+    for p in pts:
+        while len(lower) >= 2 and orient(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+
+    upper = []
+    for p in reversed(pts):
+        while len(upper) >= 2 and orient(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+
+    hull = lower[:-1] + upper[:-1]
+    hull_set = set(hull)
+
+    triangles = []
+    for i in range(1, len(hull) - 1):
+        triangles.append((hull[0], hull[i], hull[i + 1]))
+
+    for p in points:
+        if p in hull_set:
+            continue
+
+        for idx, (a, b, c) in enumerate(triangles):
+            if orient(a, b, p) >= 0 and orient(b, c, p) >= 0 and orient(c, a, p) >= 0:
+                on_edge = None
+                for u, v in ((a, b), (b, c), (c, a)):
+                    if orient(u, v, p) == 0:
+                        on_edge = (u, v)
+                        break
+
+                if on_edge is not None:
+                    u, v = on_edge
+                    to_split = [i for i, t in enumerate(triangles) if u in t and v in t]
+                    for i in reversed(to_split):
+                        t = triangles.pop(i)
+                        opp = [w for w in t if w != u and w != v][0]
+                        t1 = (u, p, opp) if orient(u, p, opp) > 0 else (p, u, opp)
+                        t2 = (p, v, opp) if orient(p, v, opp) > 0 else (v, p, opp)
+                        triangles.append(t1)
+                        triangles.append(t2)
+                else:
+                    triangles.pop(idx)
+                    triangles.append((a, b, p))
+                    triangles.append((b, c, p))
+                    triangles.append((c, a, p))
+                break
+
+    return triangles
+
+
 def make_edge(p1, p2):
     #returns an inderected edge in consistent order
     if p1<p2:
