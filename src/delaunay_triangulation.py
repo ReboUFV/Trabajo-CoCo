@@ -161,6 +161,94 @@ def initial_triangulation(points):
     return triangles
 
 
+def plot_triangulation_flips(points, filename="delaunay_flips.png"):
+    import matplotlib.pyplot as plt
+
+    def get_all_edges(mesh):
+        edges = set()
+        for tri in mesh.triangles:
+            a, b, c = tri['vertices']
+            for u, v in ((a, b), (b, c), (c, a)):
+                edges.add((u, v) if u < v else (v, u))
+        return edges
+
+    def is_illegal(mesh, edge):
+        adj = mesh.find_adjacent_triangles(edge)
+        if len(adj) != 2:
+            return False
+        t1, t2 = adj
+        a, b, c = mesh.triangles[t1]['vertices']
+        _, op2 = mesh.get_opposite_vertices(t1, t2)
+        return incircle(a, b, c, op2) > 0
+
+
+    mesh = TriangleMesh()
+    for a, b, c in initial_triangulation(points):
+        mesh.add_triangle(a, b, c)
+
+    steps = []
+    illegal_init = [e for e in get_all_edges(mesh) if is_illegal(mesh, e)]
+    steps.append(("Initial Triangulation", [t['vertices'] for t in mesh.triangles], illegal_init, None))
+
+    flip_count = 0
+    while True:
+        illegal_edge = None
+        for e in sorted(get_all_edges(mesh)):
+            if is_illegal(mesh, e):
+                illegal_edge = e
+                break
+        if illegal_edge is None:
+            break
+
+        t1, t2 = mesh.find_adjacent_triangles(illegal_edge)
+        u1, u2 = mesh.get_opposite_vertices(t1, t2)
+        new_edge = (u1, u2) if u1 < u2 else (u2, u1)
+
+        mesh.flip_diagonal(t1, t2)
+        flip_count += 1
+
+        remaining_illegal = [e for e in get_all_edges(mesh) if is_illegal(mesh, e)]
+        steps.append((f"After Flip {flip_count}", [t['vertices'] for t in mesh.triangles], remaining_illegal, new_edge))
+
+    _, last_tris, _, last_new = steps[-1]
+    steps[-1] = (f"Final Delaunay ({flip_count} flips)", last_tris, [], last_new)
+
+    # 3. Dibujar todos los pasos en una sola figura
+    fig, axes = plt.subplots(1, len(steps), figsize=(4 * len(steps), 4.2))
+    if len(steps) == 1:
+        axes = [axes]
+
+    for ax, (title, tris, illegal_edges, new_edge) in zip(axes, steps):
+        for a, b, c in tris:
+            xs = [a[0], b[0], c[0], a[0]]
+            ys = [a[1], b[1], c[1], a[1]]
+            ax.plot(xs, ys, color="#2c3e50", linewidth=1.4, zorder=1)
+
+        for idx, (u, v) in enumerate(illegal_edges):
+            ax.plot([u[0], v[0]], [u[1], v[1]], color="#e74c3c", linestyle="--",
+                    linewidth=2.5, zorder=2, label="Illegal edge" if idx == 0 else None)
+
+        if new_edge is not None:
+            u, v = new_edge
+            ax.plot([u[0], v[0]], [u[1], v[1]], color="#27ae60",
+                    linewidth=2.8, zorder=3, label="Flipped edge")
+
+        ax.scatter([p[0] for p in points], [p[1] for p in points],
+                   color="#1f4e78", s=50, zorder=4)
+
+        ax.set_title(title, fontsize=11, fontweight="bold")
+        ax.set_aspect("equal")
+        ax.set_xlim(0, 10)
+        ax.set_ylim(0, 10)
+        ax.grid(True, linestyle=":", alpha=0.4)
+        if illegal_edges or new_edge is not None:
+            ax.legend(loc="lower right", fontsize=8)
+
+    plt.tight_layout()
+    plt.savefig(filename, dpi=150)
+    plt.show()
+
+
 def make_edge(p1, p2):
     #returns an inderected edge in consistent order
     if p1<p2:
@@ -281,3 +369,10 @@ if __name__ == "__main__":
     print("Flips performed:", flips)
     print("In-circle tests:", tests)
     print("Final triangles:", mesh.triangles)
+
+    # Ejemplo de 8 puntos bien espaciados que produce exactamente 3 flips muy claros
+    sample_points = [
+        (1.8, 7.1), (5.0, 5.7), (3.1, 1.8), (6.9, 1.3),
+        (4.4, 3.2), (9.1, 7.3), (7.0, 9.0), (4.5, 7.6)
+    ]
+    plot_triangulation_flips(sample_points, "delaunay_flips.png")
