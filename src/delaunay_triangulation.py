@@ -1,5 +1,5 @@
 from collections import deque
-# --- Funciones geométricas proporcionadas ---
+# --- Provided geometric functions ---
 
 def orient(a, b, c):
     ax, ay = a
@@ -35,35 +35,47 @@ def circumcenter(a, b, c):
     return (ax + ox, ay + oy)
 
 
-# --- Estructura de Datos para la Triangulación ---
+# --- Data structure for the triangulation ---
 
 class TriangleMesh:
     def __init__(self):
         
         self.triangles = []
+        self.edge_to_tris = {}   # edge -> indices of the triangles that contain it
+
+    def _add_edges(self, t_idx):
+        # Adds the 3 edges of triangle t_idx to the dictionary
+        a, b, c = self.triangles[t_idx]['vertices']
+        for p, q in ((a, b), (b, c), (c, a)):
+            self.edge_to_tris.setdefault(make_edge(p, q), []).append(t_idx)
+
+    def _remove_edges(self, t_idx):
+        # Removes the 3 edges of triangle t_idx from the dictionary
+        a, b, c = self.triangles[t_idx]['vertices']
+        for p, q in ((a, b), (b, c), (c, a)):
+            e = make_edge(p, q)
+            self.edge_to_tris[e].remove(t_idx)
+            if not self.edge_to_tris[e]:
+                del self.edge_to_tris[e]
 
     def add_triangle(self, v1, v2, v3, n1=None, n2=None, n3=None):
-        # Asegurar orientación positiva usando orient()
+        # Ensure positive orientation using orient()
         if orient(v1, v2, v3) < 0:
             v2, v3 = v3, v2
             n2, n3 = n3, n2
             
         tri = {
             'vertices': (v1, v2, v3),
-            'neighbors': [n1, n2, n3]  # n_i es opuesto al vértice v_i
+            'neighbors': [n1, n2, n3]  # n_i is opposite vertex v_i
         }
         self.triangles.append(tri)
+        self._add_edges(len(self.triangles) - 1)
         return len(self.triangles) - 1
 
     def find_adjacent_triangles(self, edge):
         
-        v_a, v_b = edge
-        adjacent_indices = []
-        for idx, tri in enumerate(self.triangles):
-            verts = tri['vertices']
-            if v_a in verts and v_b in verts:
-                adjacent_indices.append(idx)
-        return adjacent_indices
+        # O(1): looks up the dictionary instead of scanning all the triangles
+        return list(self.edge_to_tris.get(make_edge(*edge), []))
 
     def get_opposite_vertices(self, t_idx1, t_idx2):
         
@@ -72,7 +84,7 @@ class TriangleMesh:
         
         shared = set(t1['vertices']).intersection(set(t2['vertices']))
         if len(shared) != 2:
-            return None # No comparten una arista válida
+            return None # They do not share a valid edge
             
         op1 = [v for v in t1['vertices'] if v not in shared][0]
         op2 = [v for v in t2['vertices'] if v not in shared][0]
@@ -91,13 +103,18 @@ class TriangleMesh:
             return False
         u1, u2 = op
         
-        # Reconstruir los dos triángulos con la nueva diagonal (u1, u2)
-        # T1 pasa a tener (v1, u2, u1) y T2 (v2, u1, u2) manteniendo orientación
+        # Rebuild the two triangles with the new diagonal (u1, u2)
+        # T1 becomes (v1, u2, u1) and T2 (v2, u1, u2), keeping the orientation
         t1_verts = (v1, u2, u1) if orient(v1, u2, u1) > 0 else (v1, u1, u2)
         t2_verts = (v2, u1, u2) if orient(v2, u1, u2) > 0 else (v2, u2, u1)
         
+        # Update the adjacencies: remove the old edges and add the new ones
+        self._remove_edges(t_idx1)
+        self._remove_edges(t_idx2)
         self.triangles[t_idx1]['vertices'] = t1_verts
         self.triangles[t_idx2]['vertices'] = t2_verts
+        self._add_edges(t_idx1)
+        self._add_edges(t_idx2)
         
         return True
     
@@ -129,7 +146,7 @@ def initial_triangulation(points):
     for i in range(1, len(hull) - 1):
         triangles.append((hull[0], hull[i], hull[i + 1]))
 
-    for p in points:
+    for p in pts:
         if p in hull_set:
             continue
 
@@ -190,30 +207,28 @@ def plot_triangulation_flips(points, filename="delaunay_flips.png"):
     illegal_init = [e for e in get_all_edges(mesh) if is_illegal(mesh, e)]
     steps.append(("Initial Triangulation", [t['vertices'] for t in mesh.triangles], illegal_init, None))
 
-    flip_count = 0
-    while True:
-        illegal_edge = None
-        for e in sorted(get_all_edges(mesh)):
-            if is_illegal(mesh, e):
-                illegal_edge = e
-                break
-        if illegal_edge is None:
-            break
+    # The flips are done by lawson_flip; history stores the mesh after each flip
+    history = []
+    flip_count, incircle_tests = lawson_flip(mesh, history)
+    print("Flips performed:", flip_count)
+    print("In-circle tests:", incircle_tests)
 
-        t1, t2 = mesh.find_adjacent_triangles(illegal_edge)
-        u1, u2 = mesh.get_opposite_vertices(t1, t2)
-        new_edge = (u1, u2) if u1 < u2 else (u2, u1)
-
-        mesh.flip_diagonal(t1, t2)
-        flip_count += 1
-
-        remaining_illegal = [e for e in get_all_edges(mesh) if is_illegal(mesh, e)]
-        steps.append((f"After Flip {flip_count}", [t['vertices'] for t in mesh.triangles], remaining_illegal, new_edge))
+    for i, (tris, new_edge) in enumerate(history):
+        step_mesh = TriangleMesh()
+        for a, b, c in tris:
+            step_mesh.add_triangle(a, b, c)
+        remaining_illegal = [e for e in get_all_edges(step_mesh) if is_illegal(step_mesh, e)]
+        steps.append((f"After Flip {i + 1}", tris, remaining_illegal, new_edge))
 
     _, last_tris, _, last_new = steps[-1]
     steps[-1] = (f"Final Delaunay ({flip_count} flips)", last_tris, [], last_new)
 
-    # 3. Dibujar todos los pasos en una sola figura
+    # Axis limits from the points (with a small margin)
+    xs_all = [p[0] for p in points]
+    ys_all = [p[1] for p in points]
+    margin = 0.1 * max(max(xs_all) - min(xs_all), max(ys_all) - min(ys_all), 1)
+
+    # 3. Draw all the steps in a single figure
     fig, axes = plt.subplots(1, len(steps), figsize=(4 * len(steps), 4.2))
     if len(steps) == 1:
         axes = [axes]
@@ -238,8 +253,8 @@ def plot_triangulation_flips(points, filename="delaunay_flips.png"):
 
         ax.set_title(title, fontsize=11, fontweight="bold")
         ax.set_aspect("equal")
-        ax.set_xlim(0, 10)
-        ax.set_ylim(0, 10)
+        ax.set_xlim(min(xs_all) - margin, max(xs_all) + margin)
+        ax.set_ylim(min(ys_all) - margin, max(ys_all) + margin)
         ax.grid(True, linestyle=":", alpha=0.4)
         if illegal_edges or new_edge is not None:
             ax.legend(loc="lower right", fontsize=8)
@@ -256,7 +271,7 @@ def make_edge(p1, p2):
     else:
         return (p2, p1)
     #helps when storing the edges in the mesh to ensure that the set never treats 
-    #the same edge as two separate items - en un mesh (p1, p2) es lo mismo que 
+    #the same edge as two separate items - in a mesh (p1, p2) is the same as 
     #(p2,p1)
     
 
@@ -265,7 +280,7 @@ def make_edge(p1, p2):
 
     
 
-def lawson_flip(mesh):
+def lawson_flip(mesh, history=None):
     #use lawsons flip edge algorihthm to be able to do initial trianglemesh
     queue=deque()
     in_queue=set()
@@ -323,6 +338,10 @@ def lawson_flip(mesh):
             mesh.flip_diagonal(t1, t2)
             flips += 1
             
+            #if a history list is given, save a copy of the mesh and the new edge
+            if history is not None:
+                history.append(([t["vertices"] for t in mesh.triangles], make_edge(u1, u2)))
+            
             #re put back into queue the 4 points if they are interior
             quad_edges=[(v_a, u1),(u1, v_b),(v_b, u2),(u2, v_a)]
             
@@ -338,6 +357,42 @@ def lawson_flip(mesh):
                     in_queue.add(clean_edge)
                 
     return flips, incircle_tests
+
+        
+def verify_triangulation(mesh, points):
+    #verify that the representation of the triangulation is consistent
+    used = set()
+    total_area = 0
+    for idx, triangle in enumerate(mesh.triangles):
+        a, b, c = triangle["vertices"]
+        assert orient(a, b, c) > 0 #every triangle is stored counter-clockwise
+        total_area += orient(a, b, c)
+        used.update((a, b, c))
+        for p, q in ((a, b), (b, c), (c, a)):
+            assert idx in mesh.edge_to_tris[make_edge(p, q)] #the dictionary knows the edge
+            
+    assert used == set(points) #every point is a vertex (and there are no others)
+    
+    for edge, tris in mesh.edge_to_tris.items():
+        assert 1 <= len(tris) <= 2 #an edge belongs to 1 (border) or 2 (interior) triangles
+    
+    #the triangles cover the convex hull: their areas add up to the area of the hull
+    pts = sorted(set(points))
+    lower = []
+    for p in pts:
+        while len(lower) >= 2 and orient(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    upper = []
+    for p in reversed(pts):
+        while len(upper) >= 2 and orient(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    hull = lower[:-1] + upper[:-1]
+    hull_area = sum(orient(hull[0], hull[i], hull[i + 1]) for i in range(1, len(hull) - 1))
+    assert total_area == hull_area
+    
+    return True
 
         
 def verify_delaunay(mesh, points):
@@ -363,16 +418,18 @@ if __name__ == "__main__":
     mesh.add_triangle((3, 1), (0, 2), (-3, 1))
     mesh.add_triangle((3, 1), (-3, 1), (0, 0))
 
+    verify_triangulation(mesh, pts)
     flips, tests = lawson_flip(mesh)
+    verify_triangulation(mesh, pts)
     verify_delaunay(mesh, pts)
 
     print("Flips performed:", flips)
     print("In-circle tests:", tests)
     print("Final triangles:", mesh.triangles)
 
-    # Ejemplo de 8 puntos bien espaciados que produce exactamente 3 flips muy claros
+    # Example with 8 well-spaced points that produces exactly 3 very clear flips
     sample_points = [
-        (1.8, 7.1), (5.0, 5.7), (3.1, 1.8), (6.9, 1.3),
-        (4.4, 3.2), (9.1, 7.3), (7.0, 9.0), (4.5, 7.6)
+        (18, 71), (50, 57), (31, 18), (69, 13),
+        (44, 32), (91, 73), (70, 90), (45, 76)
     ]
     plot_triangulation_flips(sample_points, "delaunay_flips.png")
