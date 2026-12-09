@@ -5,7 +5,6 @@ Proyecto de Complejidad Computacional sobre triangulación de Delaunay, diagrama
 - `src/` contiene Lawson, Voronoi, los problemas P1–P4 y los experimentos de la Parte V.
 - `docs/enunciado.pdf` contiene el enunciado. El informe en LaTeX irá en `docs/`.
 - `build/` está reservado para ejemplos y resultados de ejemplo que se quieran compartir.
-- `include/` contiene las implementaciones provisionales de las otras partes para la integración local.
 
 ## Instalación
 
