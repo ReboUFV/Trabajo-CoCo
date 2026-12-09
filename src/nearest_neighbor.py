@@ -64,15 +64,14 @@ def plot_nearest_neighbor(voronoi, points, q, result, window=None, ax=None):
 
 
 if __name__ == "__main__":
-    from .delaunay_triangulation import TriangleMesh, lawson_flip
+    from .delaunay_triangulation import TriangleMesh, initial_triangulation, lawson_flip
     from .voronoi import build_voronoi
 
-    # 6 puntos y una triangulación inicial válida a mano
-    A, B, C, D, E, F = (0, 0), (10, 0), (11, 8), (2, 9), (5, 4), (8, 4)
-    points = [A, B, C, D, E, F]
+    # Los 9 puntos de las figuras 2 a 5 del informe, con su triangulación inicial
+    points = [(0, 0), (2, 6), (3, 3), (4, 1), (5, 8), (6, 5), (7, 2), (9, 7), (10, 0)]
 
     mesh = TriangleMesh()
-    for t in [(A, B, E), (C, D, E), (D, A, E), (B, C, F), (C, E, F), (E, B, F)]:
+    for t in initial_triangulation(points):
         mesh.add_triangle(*t)
 
     lawson_flip(mesh)

@@ -184,15 +184,15 @@ def draw_delaunay_voronoi(mesh, voronoi, points, window=None, filename=None):
 
 
 if __name__ == "__main__":
-    from .delaunay_triangulation import TriangleMesh, lawson_flip
+    from .delaunay_triangulation import TriangleMesh, initial_triangulation, lawson_flip
 
-    points = [(0, 0), (3, 1), (0, 2), (-3, 1)]
+    # The 9 points used in Figures 2 to 5 of the report
+    points = [(0, 0), (2, 6), (3, 3), (4, 1), (5, 8), (6, 5), (7, 2), (9, 7), (10, 0)]
 
-    # Initial triangulation built by hand (not Delaunay: the diagonal
-    # (3,1)-(-3,1) is illegal)
+    # Initial triangulation (not Delaunay yet), then Lawson's flips
     mesh = TriangleMesh()
-    mesh.add_triangle((3, 1), (0, 2), (-3, 1))
-    mesh.add_triangle((3, 1), (-3, 1), (0, 0))
+    for t in initial_triangulation(points):
+        mesh.add_triangle(*t)
 
     flips, tests = lawson_flip(mesh)
     print("Flips:", flips, " In-circle tests:", tests)

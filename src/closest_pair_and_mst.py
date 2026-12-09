@@ -220,12 +220,13 @@ def draw_part4(mesh, closest, tree_edges, filename=None):
 
 
 if __name__ == "__main__":
-    from .delaunay_triangulation import TriangleMesh, lawson_flip
+    from .delaunay_triangulation import TriangleMesh, initial_triangulation, lawson_flip
 
-    a, b, c, d = (0, 0), (3, 1), (0, 2), (-3, 1)
+    # The 9 points used in Figures 2 to 5 of the report
+    points = [(0, 0), (2, 6), (3, 3), (4, 1), (5, 8), (6, 5), (7, 2), (9, 7), (10, 0)]
     mesh = TriangleMesh()
-    mesh.add_triangle(b, c, d)
-    mesh.add_triangle(b, d, a)
+    for t in initial_triangulation(points):
+        mesh.add_triangle(*t)
     lawson_flip(mesh)
 
     closest = closest_pair(mesh)

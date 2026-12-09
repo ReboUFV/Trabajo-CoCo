@@ -265,7 +265,7 @@ def plot_triangulation_flips(points, filename="delaunay_flips.png"):
 
 
 def make_edge(p1, p2):
-    #returns an inderected edge in consistent order
+    #returns an undirected edge in consistent order
     if p1<p2:
         return (p1, p2)
     else:
@@ -281,7 +281,7 @@ def make_edge(p1, p2):
     
 
 def lawson_flip(mesh, history=None):
-    #use lawsons flip edge algorihthm to be able to do initial trianglemesh
+    #use lawsons flip edge algorithm to be able to do initial trianglemesh
     queue=deque()
     in_queue=set()
     flips=0
@@ -305,7 +305,7 @@ def lawson_flip(mesh, history=None):
         edge=queue.popleft()
         in_queue.remove(edge)
         
-        #verify that the edge stiñll exists and is shared by two
+        #verify that the edge still exists and is shared by two
         #triangles
         adjacent=mesh.find_adjacent_triangles(edge)
         if len(adjacent)!=2:
@@ -322,7 +322,7 @@ def lawson_flip(mesh, history=None):
         u1, u2=opposite
         
         
-        #make sure 4 points form strictly convex equilateral
+        #make sure 4 points form strictly convex quadrilateral
         side_u = orient(v_a, v_b, u1) * orient(v_a, v_b, u2)
         side_v = orient(u1, u2, v_a) * orient(u1, u2, v_b)
         if side_u >= 0 or side_v >= 0:
@@ -346,7 +346,7 @@ def lawson_flip(mesh, history=None):
             quad_edges=[(v_a, u1),(u1, v_b),(v_b, u2),(u2, v_a)]
             
             for orig_quad_edge in quad_edges:
-                clean_edge= make_edge(orig_quad_edge[0], orig_quad_edge[1]) #sorts teh tuples 
+                clean_edge= make_edge(orig_quad_edge[0], orig_quad_edge[1]) #sorts the tuples 
                                                     #(smaller, larger) so that when reading two tuples
                                                     #inverted treats them as the same rather than two
                                                     #different edges [(0,0), (1, 1) and (1, 1), (0, 0) 
