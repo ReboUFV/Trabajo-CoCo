@@ -16,7 +16,7 @@ os.environ["MPLBACKEND"] = "Agg"
 import matplotlib.pyplot as plt
 
 from src.closest_pair_and_mst import closest_pair, euclidean_mst
-from src.delaunay_triangulation import TriangleMesh, initial_triangulation, lawson_flip, orient, verify_delaunay
+from src.delaunay_triangulation import TriangleMesh, initial_triangulation, lawson_flip, orient, verify_delaunay, verify_triangulation
 from src.experiments import plot_preprocessing, plot_query_times, run_experiments, save_results
 from src.largest_empty_circle import largest_empty_circle, largest_empty_circle_bruteforce
 from src.nearest_neighbor import nearest_neighbor, nearest_neighbor_bruteforce
@@ -91,6 +91,36 @@ class ProjectTests(unittest.TestCase):
             mesh.add_triangle(*triangle)
         lawson_flip(mesh)
         self.assertTrue(verify_delaunay(mesh, points))
+
+    def test_verify_triangulation(self):
+        points = [(0, 0), (6, 0), (5, 5), (0, 4), (2, 1), (3, 3)]
+        mesh = TriangleMesh()
+        for triangle in initial_triangulation(points):
+            mesh.add_triangle(*triangle)
+        self.assertTrue(verify_triangulation(mesh, points))
+        lawson_flip(mesh)
+        self.assertTrue(verify_triangulation(mesh, points))
+
+        # A triangulation with a missing triangle does not cover the hull
+        broken = TriangleMesh()
+        for triangle in initial_triangulation(points)[:-1]:
+            broken.add_triangle(*triangle)
+        with self.assertRaises(AssertionError):
+            verify_triangulation(broken, points)
+
+    def test_run_on_new_points(self):
+        with TemporaryDirectory() as work:
+            env = dict(os.environ, PYTHONPATH=str(ROOT))
+            result = subprocess.run(
+                [sys.executable, "-B", "-m", "src.run", str(ROOT / "data" / "example_points.txt"), "4.5", "6"],
+                cwd=work, env=env, capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Delaunay triangulation correct", result.stdout)
+            self.assertIn("nearest site: (6, 5)", result.stdout)
+            for figure in ["delaunay_flips.png", "delaunay_voronoi.png", "part4.png",
+                           "p3_nearest_neighbor.png", "p4_largest_empty_circle.png"]:
+                self.assertGreater((Path(work) / figure).stat().st_size, 0)
 
     def test_geometry_pipeline(self):
         points = [(0, 0), (3, 0), (0, 4)]
