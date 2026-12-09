@@ -211,7 +211,7 @@ def run_experiments(
     for distribution in distributions:
         for n in sizes:
             for seed in seeds:
-                rng = np.random.default_rng(seed)
+                rng = np.random.default_rng([seed, n, list(distributions).index(distribution)])
                 points = generate_points(rng, n, distribution)
                 instance: Instance = {"n": n, "distribution": distribution, "seed": seed}
 
@@ -295,11 +295,11 @@ def plot_query_times(results: Sequence[ExperimentRow], output_dir: Path) -> None
             query_ax.plot(sizes, query_ms, marker="o", label=label)
             total_ax.plot(sizes, total_ms, marker="o")
 
-        query_ax.set_title(f"{problem} — Consulta")
-        total_ax.set_title(f"{problem} — Total desde los puntos")
+        query_ax.set_title(f"{problem} — Query time")
+        total_ax.set_title(f"{problem} — Total time from the points")
         for ax in (query_ax, total_ax):
-            ax.set_xlabel("Número de puntos")
-            ax.set_ylabel("Tiempo mediano (ms)")
+            ax.set_xlabel("Number of points")
+            ax.set_ylabel("Median time (ms)")
         query_ax.legend(fontsize="small")
         fig.tight_layout()
         fig.savefig(output_dir / f"{problem.lower()}_query_times.png", dpi=150)
@@ -326,14 +326,14 @@ def plot_preprocessing(results: Sequence[PreprocessingRow], output_dir: Path) ->
             ax.plot(sizes, values, marker="o", label=distribution)
 
     labels = [
-        ("Triangulación inicial", "Tiempo mediano (ms)"),
-        ("Legalización de Lawson", "Tiempo mediano (ms)"),
-        ("Construcción de Voronoi", "Tiempo mediano (ms)"),
-        ("Flips de Lawson", "Número mediano de flips"),
-        ("Pruebas de círculo", "Número mediano de evaluaciones"),
+        ("Initial triangulation", "Median time (ms)"),
+        ("Lawson legalisation", "Median time (ms)"),
+        ("Voronoi construction", "Median time (ms)"),
+        ("Lawson flips", "Median number of flips"),
+        ("In-circle tests", "Median number of evaluations"),
     ]
     for ax, (title, ylabel) in zip(axes.flat, labels):
-        ax.set(title=title, xlabel="Número de puntos", ylabel=ylabel)
+        ax.set(title=title, xlabel="Number of points", ylabel=ylabel)
     axes[1, 2].set_axis_off()
     handles, names = axes[0, 0].get_legend_handles_labels()
     axes[1, 2].legend(handles, names, loc="center")
