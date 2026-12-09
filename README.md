@@ -29,3 +29,13 @@ Los resultados se guardan en `build/experiments/`.
 - `preprocessing.csv` registra los tiempos de las tres fases y los contadores reales de flips y evaluaciones de `incircle`.
 - `query_times.csv` registra el tiempo de consulta y el tiempo total, que suma el preprocesamiento necesario para ese método. P1 y P2 extraen las aristas dentro de sus consultas. P3 mide una consulta por instancia y P4 compara con la referencia exhaustiva hasta 30 puntos. La selección de la consulta y la preparación de la ventana son parte de la generación de entradas.
 - Las cinco figuras muestran las medianas por tamaño y distribución para las consultas y el preprocesamiento.
+
+## Pruebas automatizadas
+
+Desde la raíz del repositorio, después de instalar las dependencias, ejecuta:
+
+```powershell
+python -B -m unittest discover -s tests -v
+```
+
+La suite comprueba la triangulación inicial, la propiedad del círculo vacío después de Lawson, Voronoi, P1–P4 y una ejecución reducida de la Parte V. Ejecuta las demos con un backend sin ventana y comprueba sus figuras en carpetas temporales.
